@@ -109,8 +109,8 @@ class Block(nn.Module):
         self.ffw = FeedForward(em_size)
 
     def forward(self, x):
-        x = self.sa_heads(x)
-        return self.ffw(x)
+        x = x + self.sa_heads(x)
+        return x + self.ffw(x)
         
 
 # super simple bigram model
