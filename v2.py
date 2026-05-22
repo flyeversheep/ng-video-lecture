@@ -94,12 +94,24 @@ class FeedForward(nn.Module):
     def __init__(self, em_size):
         super().__init__()
         self.net = nn.Sequential(
-            nn.Linear(em_size, em_size),
+            nn.Linear(em_size, em_size * 4),
             nn.ReLU(),
+            nn.Linear(em_size * 4, em_size),
+            nn.ReLU()
         )
     def forward(self, x):
         return self.net(x)
 
+class Block(nn.Module):
+    def __init__(self, em_size):
+        super().__init__()
+        self.sa_heads = MultiheadAttention(4, em_size//4)
+        self.ffw = FeedForward(em_size)
+
+    def forward(self, x):
+        x = self.sa_heads(x)
+        return self.ffw(x)
+        
 
 # super simple bigram model
 class SALanguageModel(nn.Module):
@@ -113,6 +125,7 @@ class SALanguageModel(nn.Module):
         self.sa_head = Head(em_size)
         self.sa_heads = MultiheadAttention(4, em_size//4)
         self.ffw = FeedForward(em_size)
+        self.block = Block(em_size)
 
     def forward(self, idx, targets=None):
         B, T = idx.shape
@@ -120,8 +133,8 @@ class SALanguageModel(nn.Module):
         pos_embedding = self.pos_embedding_table(torch.arange(T, device=device)) # (T, C)
         x = token_embedding + pos_embedding # (B, T, C)
         # out = self.sa_head(x) # (B, T, head_size)
-        out = self.sa_heads(x) # (B, T, head_size)
-        out = self.ffw(out)
+        out = self.block(x)
+        out = self.block(out)
         logits = self.lm_head(out) #(B, T, vocab_size)
 
         if targets is None:
