@@ -86,8 +86,12 @@ class MultiheadAttention(nn.Module):
     def __init__(self, n_heads, head_size):
         super().__init__()
         self.heads = nn.ModuleList([Head(head_size) for _ in range(n_heads)])
+        # A linear projection ensure the communication between different heads
+        self.proj = nn.Linear(em_size, em_size)
     def forward(self, x):
-        return torch.cat([head(x) for head in self.heads], dim=-1)
+        x = torch.cat([head(x) for head in self.heads], dim=-1)
+        x = self.proj(x) 
+        return x
 
 
 class FeedForward(nn.Module):
