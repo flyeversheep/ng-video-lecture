@@ -82,6 +82,13 @@ class Head(nn.Module):
         return out
 
 
+class MultiheadAttention(nn.Module):
+    def __init__(self, n_heads, head_size):
+        super().__init__()
+        self.heads = nn.ModuleList([Head(head_size) for _ in range(n_heads)])
+    def forward(self, x):
+        return torch.cat([head(x) for head in self.heads], dim=-1)
+
 # super simple bigram model
 class SALanguageModel(nn.Module):
 
@@ -92,13 +99,15 @@ class SALanguageModel(nn.Module):
         self.pos_embedding_table = nn.Embedding(block_size, em_size)
         self.lm_head = nn.Linear(em_size, vocab_size)
         self.sa_head = Head(em_size)
+        self.sa_heads = MultiheadAttention(4, em_size//4)
 
     def forward(self, idx, targets=None):
         B, T = idx.shape
         token_embedding = self.token_embedding_table(idx) # (B, T, C)
         pos_embedding = self.pos_embedding_table(torch.arange(T, device=device)) # (T, C)
         x = token_embedding + pos_embedding # (B, T, C)
-        out = self.sa_head(x) # (B, T, head_size)
+        # out = self.sa_head(x) # (B, T, head_size)
+        out = self.sa_heads(x) # (B, T, head_size)
         
         logits = self.lm_head(out) #(B, T, vocab_size)
 
