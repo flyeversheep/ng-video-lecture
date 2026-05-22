@@ -88,6 +88,7 @@ class MultiheadAttention(nn.Module):
         self.heads = nn.ModuleList([Head(head_size) for _ in range(n_heads)])
         # A linear projection ensure the communication between different heads
         self.proj = nn.Linear(em_size, em_size)
+        
     def forward(self, x):
         x = torch.cat([head(x) for head in self.heads], dim=-1)
         x = self.proj(x) 
@@ -111,10 +112,12 @@ class Block(nn.Module):
         super().__init__()
         self.sa_heads = MultiheadAttention(4, em_size//4)
         self.ffw = FeedForward(em_size)
+        self.ln1 = nn.LayerNorm(em_size)
+        self.ln2 = nn.LayerNorm(em_size)
 
     def forward(self, x):
-        x = x + self.sa_heads(x)
-        return x + self.ffw(x)
+        x = x + self.sa_heads(self.ln1(x))
+        return x + self.ffw(self.ln2(x))
         
 
 # super simple bigram model
