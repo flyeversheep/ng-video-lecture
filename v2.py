@@ -4,13 +4,16 @@ import torch.nn as nn
 from torch.nn import functional as F
 
 # hyperparameters
-batch_size = 32 # how many independent sequences will we process in parallel?
-block_size = 8 # what is the maximum context length for predictions?
-em_size = 32
+batch_size = 8 # how many independent sequences will we process in parallel?
+block_size = 64 # what is the maximum context length for predictions?
+em_size = 96
+n_layer = 6 
 head_size = 16
-max_iters = 3000
+n_head = 6
+max_iters = 5000
 eval_interval = 300
-learning_rate = 1e-2
+learning_rate = 3e-4
+drop_out = 0.2
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 eval_iters = 200
 # ------------
@@ -67,6 +70,7 @@ class Head(nn.Module):
         self.key = nn.Linear(em_size, head_size, bias=False) 
         self.query = nn.Linear(em_size, head_size, bias=False)
         self.value = nn.Linear(em_size, head_size, bias=False)
+        self.dropout = nn.Dropout(drop_out)
     def forward(self, x):
         B, T, C = x.shape
         
@@ -78,6 +82,7 @@ class Head(nn.Module):
         tril = torch.tril(torch.ones(T, T))
         wei = wei.masked_fill(tril==0, float("-inf"))
         wei = F.softmax(wei, dim=-1)
+        wei = self.dropout(wei)
         out = wei @ v # (B, T, T) @ (B, T, head_size) -> (B, T, head_size)
         return out
 
@@ -88,10 +93,11 @@ class MultiheadAttention(nn.Module):
         self.heads = nn.ModuleList([Head(head_size) for _ in range(n_heads)])
         # A linear projection ensure the communication between different heads
         self.proj = nn.Linear(em_size, em_size)
+        self.dropout = nn.Dropout(drop_out)
         
     def forward(self, x):
         x = torch.cat([head(x) for head in self.heads], dim=-1)
-        x = self.proj(x) 
+        x = self.dropout(self.proj(x))
         return x
 
 
@@ -102,7 +108,8 @@ class FeedForward(nn.Module):
             nn.Linear(em_size, em_size * 4),
             nn.ReLU(),
             nn.Linear(em_size * 4, em_size),
-            nn.ReLU()
+            nn.ReLU(),
+            nn.Dropout(drop_out) 
         )
     def forward(self, x):
         return self.net(x)
@@ -129,15 +136,12 @@ class SALanguageModel(nn.Module):
         self.token_embedding_table = nn.Embedding(vocab_size, em_size)
         self.pos_embedding_table = nn.Embedding(block_size, em_size)
         self.lm_head = nn.Linear(em_size, vocab_size)
-        self.sa_head = Head(em_size)
-        self.sa_heads = MultiheadAttention(4, em_size//4)
+        # self.sa_head = Head(em_size)
+        # self.sa_heads = MultiheadAttention(4, em_size//4)
         self.ffw = FeedForward(em_size)
-        self.blocks = nn.Sequential(
-            Block(em_size, n_head=4),
-            Block(em_size, n_head=4),
-            Block(em_size, n_head=4),
-            nn.LayerNorm(em_size)
-        ) 
+        self.blocks = nn.Sequential(*[Block(em_size, n_head) for _ in range(n_layer)])
+        self.ln_f = nn.LayerNorm(em_size) 
+
     def forward(self, idx, targets=None):
         B, T = idx.shape
         token_embedding = self.token_embedding_table(idx) # (B, T, C)
@@ -145,6 +149,7 @@ class SALanguageModel(nn.Module):
         x = token_embedding + pos_embedding # (B, T, C)
         # out = self.sa_head(x) # (B, T, head_size)
         out = self.blocks(x)
+        out = self.ln_f(out)
         logits = self.lm_head(out) #(B, T, vocab_size)
 
         if targets is None:
