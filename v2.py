@@ -108,9 +108,9 @@ class FeedForward(nn.Module):
         return self.net(x)
 
 class Block(nn.Module):
-    def __init__(self, em_size):
+    def __init__(self, em_size, n_head):
         super().__init__()
-        self.sa_heads = MultiheadAttention(4, em_size//4)
+        self.sa_heads = MultiheadAttention(n_head, em_size//n_head)
         self.ffw = FeedForward(em_size)
         self.ln1 = nn.LayerNorm(em_size)
         self.ln2 = nn.LayerNorm(em_size)
@@ -132,16 +132,19 @@ class SALanguageModel(nn.Module):
         self.sa_head = Head(em_size)
         self.sa_heads = MultiheadAttention(4, em_size//4)
         self.ffw = FeedForward(em_size)
-        self.block = Block(em_size)
-
+        self.blocks = nn.Sequential(
+            Block(em_size, n_head=4),
+            Block(em_size, n_head=4),
+            Block(em_size, n_head=4),
+            nn.LayerNorm(em_size)
+        ) 
     def forward(self, idx, targets=None):
         B, T = idx.shape
         token_embedding = self.token_embedding_table(idx) # (B, T, C)
         pos_embedding = self.pos_embedding_table(torch.arange(T, device=device)) # (T, C)
         x = token_embedding + pos_embedding # (B, T, C)
         # out = self.sa_head(x) # (B, T, head_size)
-        out = self.block(x)
-        out = self.block(out)
+        out = self.blocks(x)
         logits = self.lm_head(out) #(B, T, vocab_size)
 
         if targets is None:
